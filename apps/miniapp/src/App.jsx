@@ -116,18 +116,20 @@ function Notice({ children, tone = "info" }) {
 
 function QrScanner({ onClose, onResult, t }) {
   const videoRef = useRef(null);
+  const resultRef = useRef(onResult);
   const [error, setError] = useState("");
+  useEffect(() => { resultRef.current = onResult; }, [onResult]);
   useEffect(() => {
     let controls;
     let cancelled = false;
     const reader = new BrowserQRCodeReader();
     async function start() {
       try {
-        controls = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
+        controls = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result, _error, scannerControls) => {
           if (!result || cancelled) return;
           cancelled = true;
-          controls?.stop();
-          onResult(result.getText());
+          (scannerControls || controls)?.stop();
+          resultRef.current(result.getText());
         });
       } catch {
         setError("Не удалось открыть камеру. Проверьте разрешение на использование камеры.");
@@ -138,7 +140,7 @@ function QrScanner({ onClose, onResult, t }) {
       cancelled = true;
       controls?.stop();
     };
-  }, [onResult]);
+  }, []);
   return (
     <div className="scanner-backdrop" role="dialog" aria-modal="true">
       <div className="scanner-panel">
@@ -174,7 +176,6 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanAction, setScanAction] = useState("referral");
-  const [scanPrompt, setScanPrompt] = useState(false);
 
   const t = useCallback((key) => translations[language]?.[key] || translations.ru[key] || key, [language]);
   const telegramScheme = tg?.colorScheme === "dark" ? "dark" : "light";
@@ -432,7 +433,7 @@ export default function App() {
               <div className="section-heading"><div><span className="eyebrow">SHIVPN / ACCESS</span><h2>{t("choosePlan")}</h2></div><button className="text-action" onClick={openTariffs}>{t("tariffs")} <ArrowRight size={15}/></button></div>
               <div className="mini-plan-grid">
                 {CATALOG.map((plan) => <button key={plan.code} className={`mini-plan ${selectedPlan === plan.code ? "is-selected" : ""}`} onClick={() => { setSelectedPlan(plan.code); setTab(1); }}>
-                  <IconTile><plan.icon size={19}/></IconTile><strong>{plan.title}</strong><small>{plan.seats} {t("seats")} · {plan.devices} {t("devices")}</small>
+                  <IconTile><plan.icon size={19}/></IconTile><strong>{plan.title}</strong><small>{plan.seats} {t("seats")} · {plan.devicesPerSeat ?? plan.devices} {t("devices")}</small>
                 </button>)}
               </div>
 
@@ -461,17 +462,17 @@ export default function App() {
                 {CATALOG.map((plan) => {
                   const active = selectedPlan === plan.code;
                   const price = plan.prices[period];
-                  const total = price * period;
+                  const PlanIcon = CATALOG.find((item) => item.code === plan.code)?.icon || ShieldCheck;
                   return <button key={plan.code} className={`plan-card ${active ? "is-selected" : ""}`} onClick={() => setSelectedPlan(plan.code)}>
-                    <div className="plan-card-top"><IconTile><plan.icon size={20}/></IconTile><span className="plan-select">{active && <Check size={14}/>}</span></div>
+                    <div className="plan-card-top"><IconTile><PlanIcon size={20}/></IconTile><span className="plan-select">{active && <Check size={14}/>}</span></div>
                     <div className="plan-name-row"><div><h3>{plan.title}</h3><span>{plan.subtitle}</span></div><div className="plan-price"><strong>{money(price)}</strong><small>{t("perMonth")}</small></div></div>
-                    <div className="plan-features"><span><Users size={14}/>{plan.seats} {t("seats")}</span><span><Wifi size={14}/>{plan.devices} {t("devices")}</span><span><Activity size={14}/>{t("traffic")}</span></div>
+                    <div className="plan-features"><span><Users size={14}/>{plan.seats} {t("seats")}</span><span><Wifi size={14}/>{plan.devicesPerSeat ?? plan.devices} {t("devices")}</span><span><Activity size={14}/>{t("traffic")}</span></div>
                   </button>;
                 })}
               </div>
               <section className="surface-card checkout-card">
                 <div className="section-heading compact"><div><span className="eyebrow">{t("period")}</span><h2>{currentPlan.title}</h2></div></div>
-                <SegmentedControl segments={PERIOD_LABELS} defaultIndex={0} key={selectedPlan} onChange={(index) => { setPeriod(PERIODS[index]); setPromo(null); }} />
+                <SegmentedControl segments={PERIOD_LABELS} defaultIndex={PERIODS.indexOf(period)} key={selectedPlan} onChange={(index) => { setPeriod(PERIODS[index]); setPromo(null); }} />
                 <div className="price-breakdown">
                   <div><span>{t("perMonth")}</span><strong>{money(monthlyPrice)}</strong></div>
                   {discount > 0 && <div><span>Скидка за период</span><strong className="discount">−{discount}%</strong></div>}
