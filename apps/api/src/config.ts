@@ -9,6 +9,7 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32, "JWT_SECRET must contain at least 32 characters"),
   TELEGRAM_BOT_TOKEN: z.string().min(1),
   TELEGRAM_BOT_USERNAME: z.string().optional(),
+  SUPPORT_USERNAME: z.string().optional(),
   TELEGRAM_WEBHOOK_SECRET: z.string().min(1),
   MINI_APP_URL: z.string().url().optional(),
   MARZBAN_BASE_URL: z.string().url().optional(),
