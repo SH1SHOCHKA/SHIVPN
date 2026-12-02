@@ -9,6 +9,11 @@ import { env } from "./config.js";
 import { verifyTelegramInitData, telegramApi } from "./telegram.js";
 import { createMarzbanUser, updateMarzbanUserExpiry, disableMarzbanUser } from "./marzban.js";
 
+Object.defineProperty(BigInt.prototype, "toJSON", {
+  value(this: bigint) { return this.toString(); },
+  configurable: true
+});
+
 const prisma = new PrismaClient();
 const app = Fastify({ logger: true });
 
