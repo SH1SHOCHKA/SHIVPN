@@ -97,15 +97,52 @@ async function provisionSubscription(input: {
   const start = input.startsAt ?? new Date();
   const account = await prisma.user.findUniqueOrThrow({ where: { id: input.userId } });
   const bonusDays = account.bonusDaysBalance;
+  const existing = await prisma.subscription.findFirst({
+    where: {
+      ownerId: input.userId,
+      status: SubscriptionStatus.ACTIVE,
+      expiresAt: { gt: start }
+    },
+    include: { members: { where: { status: FamilyMemberStatus.ACTIVE } } },
+    orderBy: { expiresAt: "desc" }
+  });
+
+  if (existing) {
+    if (plans[input.plan].seats < existing.members.length + 1) {
+      throw new Error("Selected plan has fewer seats than the current family membership");
+    }
+    const baseExpiry = existing.expiresAt && existing.expiresAt > start ? existing.expiresAt : start;
+    const expiresAt = new Date(baseExpiry.getTime() + (input.months * 30 + bonusDays) * DAY);
+    if (existing.marzbanUsername) {
+      await updateMarzbanUserExpiry(existing.marzbanUsername, expiresAt);
+    }
+    for (const member of existing.members) {
+      if (member.marzbanUsername) await updateMarzbanUserExpiry(member.marzbanUsername, expiresAt);
+    }
+    const updated = await prisma.subscription.update({
+      where: { id: existing.id },
+      data: {
+        plan: input.plan as PlanCode,
+        status: SubscriptionStatus.ACTIVE,
+        expiresAt,
+        seats: plans[input.plan].seats,
+        devicesPerSeat: plans[input.plan].devicesPerSeat,
+        dailyTrafficBytes: DAILY_TRAFFIC_BYTES
+      }
+    });
+    if (bonusDays > 0) {
+      await prisma.user.update({ where: { id: input.userId }, data: { bonusDaysBalance: 0 } });
+    }
+    return updated;
+  }
+
   const expiresAt = new Date(start.getTime() + (input.months * 30 + bonusDays) * DAY);
   const username = `sh${input.telegramId.toString()}_${randomBytes(4).toString("hex")}`.slice(0, 32);
-
   const provisioned = await createMarzbanUser({
     username,
     expiresAt,
     dataLimitBytes: DAILY_TRAFFIC_BYTES
   });
-
   const subscription = await prisma.subscription.create({
     data: {
       ownerId: input.userId,
