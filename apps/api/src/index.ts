@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { env } from "./config.js";
 import { verifyTelegramInitData, telegramApi } from "./telegram.js";
-import { createMarzbanUser, updateMarzbanUserExpiry } from "./marzban.js";
+import { createMarzbanUser, updateMarzbanUserExpiry, disableMarzbanUser } from "./marzban.js";
 
 const prisma = new PrismaClient();
 const app = Fastify({ logger: true });
@@ -285,6 +285,33 @@ app.post("/api/family/invite", { preHandler: auth }, async (request, reply) => {
     update: { active: true }
   });
   return { code: invite.code };
+});
+
+
+app.delete("/api/family/members/:memberId", { preHandler: auth }, async (request, reply) => {
+  const parsed = z.object({ memberId: z.string().min(1) }).safeParse(request.params);
+  if (!parsed.success) return reply.code(400).send({ error: "Invalid member id" });
+  const userId = getUserId(request);
+  const member = await prisma.familyMember.findFirst({
+    where: {
+      id: parsed.data.memberId,
+      status: FamilyMemberStatus.ACTIVE,
+      subscription: { ownerId: userId }
+    }
+  });
+  if (!member) return reply.code(404).send({ error: "Участник семьи не найден" });
+
+  try {
+    if (member.marzbanUsername) await disableMarzbanUser(member.marzbanUsername);
+    await prisma.familyMember.update({
+      where: { id: member.id },
+      data: { status: FamilyMemberStatus.REMOVED }
+    });
+    return { ok: true };
+  } catch (error) {
+    request.log.error({ err: error, memberId: member.id }, "Could not remove family member");
+    return reply.code(503).send({ error: "Не удалось отключить участника. Попробуйте позже." });
+  }
 });
 
 app.post("/api/family/join", { preHandler: auth }, async (request, reply) => {
