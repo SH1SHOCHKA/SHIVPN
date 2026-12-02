@@ -710,6 +710,13 @@ app.post("/api/telegram/webhook", async (request, reply) => {
             where: { id: payment.id },
             data: { subscriptionId: subscription.id }
           });
+          const chatId = update.message?.chat?.id;
+          if (chatId && subscription.subscriptionUrl) {
+            await telegramApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+              chat_id: chatId,
+              text: `Оплата SHIVPN прошла успешно! Ваша ссылка на VPN-подписку:\\n\\n${subscription.subscriptionUrl}`
+            });
+          }
         } catch (error) {
           request.log.error({ err: error, paymentId: payment.id }, "Payment received but VPN provisioning failed");
         }
