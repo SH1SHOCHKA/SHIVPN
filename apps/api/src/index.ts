@@ -80,7 +80,7 @@ async function provisionSubscription(input: {
 }) {
   const start = input.startsAt ?? new Date();
   const expiresAt = new Date(start.getTime() + input.months * 30 * DAY);
-  const username = `sh${input.telegramId.toString()}`.slice(0, 30);
+  const username = `sh${input.telegramId.toString()}_${randomBytes(4).toString("hex")}`.slice(0, 32);
 
   const provisioned = await createMarzbanUser({
     username,
@@ -205,7 +205,7 @@ app.post("/api/trial/activate", { preHandler: auth }, async (request, reply) => 
   try {
     const start = new Date();
     const expiresAt = new Date(start.getTime() + 3 * DAY);
-    const username = `sh${user.telegramId.toString()}`.slice(0, 30);
+    const username = `sh${user.telegramId.toString()}_${randomBytes(4).toString("hex")}`.slice(0, 32);
     const provisioned = await createMarzbanUser({
       username,
       expiresAt,
@@ -293,9 +293,18 @@ app.post("/api/telegram/webhook", async (request, reply) => {
   }
 
   const update = request.body as {
-    pre_checkout_query?: { id: string };
+    pre_checkout_query?: {
+      id: string;
+      from: { id: number };
+      currency: string;
+      total_amount: number;
+      invoice_payload: string;
+    };
     message?: {
+      from?: { id: number };
       successful_payment?: {
+        currency: string;
+        total_amount: number;
         invoice_payload: string;
         telegram_payment_charge_id: string;
         provider_payment_charge_id?: string;
@@ -304,9 +313,24 @@ app.post("/api/telegram/webhook", async (request, reply) => {
   };
 
   if (update.pre_checkout_query) {
+    const query = update.pre_checkout_query;
+    const pending = await prisma.payment.findUnique({
+      where: { invoicePayload: query.invoice_payload },
+      include: { user: true }
+    });
+    const valid = Boolean(
+      pending &&
+      pending.status === PaymentStatus.PENDING &&
+      pending.provider === PaymentProvider.TELEGRAM_STARS &&
+      pending.amountStars === query.total_amount &&
+      query.currency === "XTR" &&
+      pending.user.telegramId === BigInt(query.from.id)
+    );
+
     await telegramApi(env.TELEGRAM_BOT_TOKEN, "answerPreCheckoutQuery", {
-      pre_checkout_query_id: update.pre_checkout_query.id,
-      ok: true
+      pre_checkout_query_id: query.id,
+      ok: valid,
+      ...(!valid ? { error_message: "Счёт недействителен или уже обработан. Создайте новый заказ." } : {})
     });
   }
 
@@ -316,8 +340,18 @@ app.post("/api/telegram/webhook", async (request, reply) => {
       where: { invoicePayload: successfulPayment.invoice_payload },
       include: { user: true }
     });
+    const telegramSenderId = update.message?.from?.id;
+    const validPayment = Boolean(
+      payment &&
+      payment.status === PaymentStatus.PENDING &&
+      payment.provider === PaymentProvider.TELEGRAM_STARS &&
+      successfulPayment.currency === "XTR" &&
+      payment.amountStars === successfulPayment.total_amount &&
+      telegramSenderId !== undefined &&
+      payment.user.telegramId === BigInt(telegramSenderId)
+    );
 
-    if (payment && payment.status === PaymentStatus.PENDING) {
+    if (validPayment && payment) {
       const updated = await prisma.payment.updateMany({
         where: { id: payment.id, status: PaymentStatus.PENDING },
         data: {
