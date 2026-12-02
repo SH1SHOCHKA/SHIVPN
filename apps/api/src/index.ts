@@ -514,7 +514,7 @@ app.post("/api/telegram/webhook", async (request, reply) => {
   if (successfulPayment) {
     const payment = await prisma.payment.findUnique({
       where: { invoicePayload: successfulPayment.invoice_payload },
-      include: { user: true }
+      include: { user: true, promoCode: true }
     });
     const telegramSenderId = update.message?.from?.id;
     const validPayment = Boolean(
