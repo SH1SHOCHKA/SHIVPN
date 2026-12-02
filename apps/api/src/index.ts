@@ -373,6 +373,13 @@ app.post("/api/family/join", { preHandler: auth }, async (request, reply) => {
     return reply.code(409).send({ error: "Вы уже состоите в этой семье" });
   }
 
+  const otherFamilyMembership = await prisma.familyMember.findFirst({
+    where: { userId, status: FamilyMemberStatus.ACTIVE, subscriptionId: { not: invite.subscriptionId } }
+  });
+  if (otherFamilyMembership) {
+    return reply.code(409).send({ error: "Вы уже состоите в другой семье" });
+  }
+
   const membersCount = await prisma.familyMember.count({
     where: { subscriptionId: invite.subscriptionId, status: FamilyMemberStatus.ACTIVE }
   });
@@ -432,10 +439,13 @@ app.post("/api/trial/activate", { preHandler: auth }, async (request, reply) => 
   const hasExistingAccess = await prisma.subscription.findFirst({
     where: { ownerId: userId, status: SubscriptionStatus.ACTIVE, expiresAt: { gt: new Date() } }
   });
+  const hasFamilyAccess = await prisma.familyMember.findFirst({
+    where: { userId, status: FamilyMemberStatus.ACTIVE, subscription: { status: SubscriptionStatus.ACTIVE, expiresAt: { gt: new Date() } } }
+  });
   const hasPaidOrder = await prisma.payment.findFirst({
     where: { userId, status: PaymentStatus.PAID }
   });
-  if (hasExistingAccess || hasPaidOrder) {
+  if (hasExistingAccess || hasFamilyAccess || hasPaidOrder) {
     return reply.code(409).send({ error: "Пробный период доступен только до первой покупки" });
   }
 
@@ -504,8 +514,16 @@ app.post("/api/payments/stars/invoice", { preHandler: auth }, async (request, re
   const userId = getUserId(request);
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   const { plan, months } = parsed.data;
+  const activeSubscription = await prisma.subscription.findFirst({
+    where: { ownerId: userId, status: SubscriptionStatus.ACTIVE, expiresAt: { gt: new Date() } },
+    include: { members: { where: { status: FamilyMemberStatus.ACTIVE } } },
+    orderBy: { expiresAt: "desc" }
+  });
+  if (activeSubscription && plans[plan].seats < activeSubscription.members.length + 1) {
+    return reply.code(409).send({ error: "Сначала удалите участников семьи или выберите тариф с достаточным количеством мест." });
+  }
 
-  let baseStars: number;
+  let baseStars;
   try {
     baseStars = starsPrice(plan, months);
   } catch (error) {
@@ -713,6 +731,7 @@ app.post("/api/telegram/webhook", async (request, reply) => {
                 status: SubscriptionStatus.ACTIVE,
                 expiresAt: { gt: new Date() }
               },
+              include: { members: { where: { status: FamilyMemberStatus.ACTIVE } } },
               orderBy: { expiresAt: "desc" }
             });
 
@@ -726,6 +745,9 @@ app.post("/api/telegram/webhook", async (request, reply) => {
                 where: { id: inviterSubscription.id },
                 data: { expiresAt: newExpiry }
               });
+              for (const member of inviterSubscription.members) {
+                if (member.marzbanUsername) await updateMarzbanUserExpiry(member.marzbanUsername, newExpiry);
+              }
             } else {
               await prisma.user.update({
                 where: { id: referral.inviterId },
