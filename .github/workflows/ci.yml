@@ -23,3 +23,5 @@ jobs:
           DATABASE_URL: postgresql://test:test@localhost:5432/test
       - name: TypeScript check
         run: npm run typecheck
+      - name: Build Telegram Mini App
+        run: npm run build:miniapp
