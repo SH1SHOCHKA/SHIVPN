@@ -478,6 +478,8 @@ app.post("/api/telegram/webhook", async (request, reply) => {
     };
     message?: {
       from?: { id: number };
+      chat?: { id: number };
+      text?: string;
       successful_payment?: {
         currency: string;
         total_amount: number;
@@ -508,6 +510,28 @@ app.post("/api/telegram/webhook", async (request, reply) => {
       ok: valid,
       ...(!valid ? { error_message: "Счёт недействителен или уже обработан. Создайте новый заказ." } : {})
     });
+  }
+
+  const message = update.message;
+  if (message?.text && message.chat) {
+    if (message.text.startsWith("/start")) {
+      const replyMarkup = env.MINI_APP_URL
+        ? { inline_keyboard: [[{ text: "Открыть SHIVPN", web_app: { url: env.MINI_APP_URL } }]] }
+        : undefined;
+      await telegramApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+        chat_id: message.chat.id,
+        text: "Добро пожаловать в SHIVPN! Откройте Mini App, чтобы выбрать тариф и управлять подпиской.",
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {})
+      });
+    } else if (message.text.startsWith("/paysupport")) {
+      const contact = env.SUPPORT_USERNAME
+        ? `Напишите в поддержку: @${env.SUPPORT_USERNAME.replace(/^@/, "")}`
+        : "Откройте раздел «Настройки → Помощь» в Mini App, чтобы связаться с поддержкой.";
+      await telegramApi(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+        chat_id: message.chat.id,
+        text: `Поддержка платежей SHIVPN. ${contact}`
+      });
+    }
   }
 
   const successfulPayment = update.message?.successful_payment;
