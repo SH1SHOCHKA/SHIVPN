@@ -1,1 +1,1 @@
-export { LottieLight as default } from "lottie-react"
+export { default } from "lottie-react";
