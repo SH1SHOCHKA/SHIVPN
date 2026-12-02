@@ -30,10 +30,16 @@ Official reference: https://core.telegram.org/bots/payments-stars
 ## Development
 
 1. Copy `.env.example` to `.env` and fill in the required values.
-2. Install dependencies: `npm install`
-3. Generate Prisma Client: `npm run db:generate`
-4. Apply migrations: `npm run db:push`
-5. Start API in watch mode: `npm run dev`
+2. Start PostgreSQL and the API: `docker compose up -d --build`.
+3. Check API health: `http://YOUR_SERVER:8080/health`.
+
+For local development without Docker:
+1. Install dependencies: `npm install`
+2. Generate Prisma Client: `npm run db:generate`
+3. Apply the development schema: `npm run db:push`
+4. Start API in watch mode: `npm run dev`.
+
+The Compose setup runs `prisma db push` at API startup for initial development. For production, replace this with reviewed Prisma migrations before applying schema changes.
 
 Never commit `.env`, bot tokens, Marzban credentials, payment secrets, or production subscription URLs.
 
