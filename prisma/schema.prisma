@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlanCode {
+  BASIC
+  DUO
+  FAMILY
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentProvider {
+  TELEGRAM_STARS
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum FamilyMemberStatus {
+  ACTIVE
+  REMOVED
+}
+
+model User {
+  id                 String             @id @default(cuid())
+  telegramId         BigInt             @unique
+  username           String?
+  firstName          String?
+  lastName           String?
+  photoUrl           String?
+  email              String?
+  referralCode       String             @unique
+  referredById       String?
+  referredBy         User?              @relation("UserReferrals", fields: [referredById], references: [id])
+  referrals          User[]             @relation("UserReferrals")
+  subscriptions      Subscription[]     @relation("SubscriptionOwner")
+  payments           Payment[]
+  promoRedemptions   PromoRedemption[]
+  trialActivatedAt   DateTime?
+  familyMemberships  FamilyMember[]
+  familyInvites       FamilyInvite[]     @relation("FamilyInviteCreator")
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  ownerId            String
+  owner              User               @relation("SubscriptionOwner", fields: [ownerId], references: [id])
+  plan               PlanCode
+  status             SubscriptionStatus @default(PENDING)
+  startsAt           DateTime?
+  expiresAt          DateTime?
+  seats              Int
+  devicesPerSeat     Int
+  dailyTrafficBytes  BigInt             @default(53687091200)
+  marzbanUsername    String?            @unique
+  subscriptionUrl    String?
+  familyInvite       FamilyInvite?
+  members            FamilyMember[]
+  payments           Payment[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([ownerId, status])
+  @@index([expiresAt])
+}
+
+model Payment {
+  id                    String          @id @default(cuid())
+  userId                String
+  user                  User            @relation(fields: [userId], references: [id])
+  subscriptionId        String?
+  subscription          Subscription?   @relation(fields: [subscriptionId], references: [id])
+  provider              PaymentProvider
+  status                PaymentStatus   @default(PENDING)
+  plan                  PlanCode
+  months                Int
+  amountRub             Int
+  amountStars           Int
+  invoicePayload        String          @unique
+  telegramChargeId      String?         @unique
+  providerChargeId      String?
+  paidAt                DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  @@index([userId, status])
+}
+
+model PromoCode {
+  id                String             @id @default(cuid())
+  code              String             @unique
+  discountPercent   Int                @default(0)
+  bonusDays         Int                @default(0)
+  maxRedemptions    Int?
+  redeemedCount     Int                @default(0)
+  active            Boolean            @default(true)
+  startsAt          DateTime?
+  expiresAt         DateTime?
+  redemptions       PromoRedemption[]
+  createdAt         DateTime           @default(now())
+}
+
+model PromoRedemption {
+  id          String    @id @default(cuid())
+  promoCodeId String
+  promoCode   PromoCode @relation(fields: [promoCodeId], references: [id])
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@unique([promoCodeId, userId])
+}
+
+model FamilyInvite {
+  id          String         @id @default(cuid())
+  code        String         @unique
+  subscriptionId String      @unique
+  subscription Subscription  @relation(fields: [subscriptionId], references: [id])
+  createdById String
+  createdBy   User           @relation("FamilyInviteCreator", fields: [createdById], references: [id])
+  active      Boolean        @default(true)
+  members     FamilyMember[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model FamilyMember {
+  id             String             @id @default(cuid())
+  subscriptionId String
+  subscription   Subscription       @relation(fields: [subscriptionId], references: [id])
+  userId         String
+  user           User               @relation(fields: [userId], references: [id])
+  status         FamilyMemberStatus @default(ACTIVE)
+  joinedAt       DateTime           @default(now())
+
+  @@unique([subscriptionId, userId])
+  @@index([subscriptionId, status])
+}
