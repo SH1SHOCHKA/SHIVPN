@@ -17,13 +17,18 @@
     "@fastify/helmet": "^12.1.0",
     "@fastify/jwt": "^9.1.0",
     "@prisma/client": "^6.19.0",
+    "@fontsource-variable/roboto-flex": "^5.2.6",
     "dotenv": "^16.4.7",
     "fastify": "^5.2.1",
+    "prop-types": "^15.8.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
     "prisma": "^6.19.0",
+    "sass": "^1.97.2",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"
   }
