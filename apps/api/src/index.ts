@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { env } from "./config.js";
 import { verifyTelegramInitData, telegramApi } from "./telegram.js";
-import { createMarzbanUser } from "./marzban.js";
+import { createMarzbanUser, updateMarzbanUserExpiry } from "./marzban.js";
 
 const prisma = new PrismaClient();
 const app = Fastify({ logger: true });
@@ -79,7 +79,9 @@ async function provisionSubscription(input: {
   startsAt?: Date;
 }) {
   const start = input.startsAt ?? new Date();
-  const expiresAt = new Date(start.getTime() + input.months * 30 * DAY);
+  const account = await prisma.user.findUniqueOrThrow({ where: { id: input.userId } });
+  const bonusDays = account.bonusDaysBalance;
+  const expiresAt = new Date(start.getTime() + (input.months * 30 + bonusDays) * DAY);
   const username = `sh${input.telegramId.toString()}_${randomBytes(4).toString("hex")}`.slice(0, 32);
 
   const provisioned = await createMarzbanUser({
@@ -88,7 +90,7 @@ async function provisionSubscription(input: {
     dataLimitBytes: DAILY_TRAFFIC_BYTES
   });
 
-  return prisma.subscription.create({
+  const subscription = await prisma.subscription.create({
     data: {
       ownerId: input.userId,
       plan: input.plan as PlanCode,
@@ -102,6 +104,10 @@ async function provisionSubscription(input: {
       subscriptionUrl: provisioned.subscriptionUrl
     }
   });
+  if (bonusDays > 0) {
+    await prisma.user.update({ where: { id: input.userId }, data: { bonusDaysBalance: 0 } });
+  }
+  return subscription;
 }
 
 app.register(helmet);
@@ -384,7 +390,8 @@ app.post("/api/trial/activate", { preHandler: auth }, async (request, reply) => 
 app.post("/api/payments/stars/invoice", { preHandler: auth }, async (request, reply) => {
   const parsed = z.object({
     plan: z.enum(["BASIC", "DUO", "FAMILY"]),
-    months: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)])
+    months: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
+    promoCode: z.string().trim().min(1).max(64).optional()
   }).safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: "Invalid plan or period" });
 
@@ -392,14 +399,34 @@ app.post("/api/payments/stars/invoice", { preHandler: auth }, async (request, re
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   const { plan, months } = parsed.data;
 
-  let amountStars: number;
+  let baseStars: number;
   try {
-    amountStars = starsPrice(plan, months);
+    baseStars = starsPrice(plan, months);
   } catch (error) {
     request.log.error({ err: error }, "Stars price is missing");
     return reply.code(503).send({ error: "Оплата пока не настроена для этого тарифа." });
   }
 
+  let promo = null;
+  if (parsed.data.promoCode) {
+    promo = await prisma.promoCode.findUnique({
+      where: { code: parsed.data.promoCode.toUpperCase() }
+    });
+    const now = new Date();
+    if (!promo || !promo.active || (promo.startsAt && promo.startsAt > now) ||
+        (promo.expiresAt && promo.expiresAt <= now) ||
+        (promo.maxRedemptions !== null && promo.redeemedCount >= promo.maxRedemptions)) {
+      return reply.code(400).send({ error: "Промокод недействителен" });
+    }
+    const used = await prisma.promoRedemption.findUnique({
+      where: { promoCodeId_userId: { promoCodeId: promo.id, userId } }
+    });
+    if (used) return reply.code(409).send({ error: "Вы уже использовали этот промокод" });
+  }
+
+  const discount = promo?.discountPercent ?? 0;
+  const amountStars = Math.max(1, Math.round(baseStars * (100 - discount) / 100));
+  const amountRub = Math.round(planPrice(plan, months) * (100 - discount) / 100);
   const payload = randomUUID();
   const payment = await prisma.payment.create({
     data: {
@@ -408,8 +435,9 @@ app.post("/api/payments/stars/invoice", { preHandler: auth }, async (request, re
       status: PaymentStatus.PENDING,
       plan: plan as PlanCode,
       months,
-      amountRub: planPrice(plan, months),
+      amountRub,
       amountStars,
+      promoCodeId: promo?.id,
       invoicePayload: payload
     }
   });
@@ -518,6 +546,73 @@ app.post("/api/telegram/webhook", async (request, reply) => {
             plan: payment.plan as PlanKey,
             months: payment.months as Months
           });
+
+          let friendBonusDays = payment.promoCode?.bonusDays ?? 0;
+          const referral = await prisma.referral.findUnique({ where: { inviteeId: payment.userId } });
+          const inviterBonusByMonths: Record<number, number> = { 1: 15, 3: 45, 6: 60, 12: 60 };
+          const inviterBonusDays = referral && !referral.qualifiedAt
+            ? inviterBonusByMonths[payment.months] ?? 0
+            : 0;
+          if (referral && !referral.qualifiedAt) friendBonusDays += 7;
+
+          if (friendBonusDays > 0 && subscription.marzbanUsername && subscription.expiresAt) {
+            const newExpiry = new Date(subscription.expiresAt.getTime() + friendBonusDays * DAY);
+            await updateMarzbanUserExpiry(subscription.marzbanUsername, newExpiry);
+            await prisma.subscription.update({
+              where: { id: subscription.id },
+              data: { expiresAt: newExpiry }
+            });
+          }
+
+          if (payment.promoCodeId) {
+            await prisma.$transaction([
+              prisma.promoRedemption.create({
+                data: { promoCodeId: payment.promoCodeId, userId: payment.userId }
+              }),
+              prisma.promoCode.update({
+                where: { id: payment.promoCodeId },
+                data: { redeemedCount: { increment: 1 } }
+              })
+            ]);
+          }
+
+          if (referral && !referral.qualifiedAt) {
+            const inviterSubscription = await prisma.subscription.findFirst({
+              where: {
+                ownerId: referral.inviterId,
+                status: SubscriptionStatus.ACTIVE,
+                expiresAt: { gt: new Date() }
+              },
+              orderBy: { expiresAt: "desc" }
+            });
+
+            if (inviterSubscription?.marzbanUsername && inviterSubscription.expiresAt) {
+              const baseExpiry = inviterSubscription.expiresAt > new Date()
+                ? inviterSubscription.expiresAt
+                : new Date();
+              const newExpiry = new Date(baseExpiry.getTime() + inviterBonusDays * DAY);
+              await updateMarzbanUserExpiry(inviterSubscription.marzbanUsername, newExpiry);
+              await prisma.subscription.update({
+                where: { id: inviterSubscription.id },
+                data: { expiresAt: newExpiry }
+              });
+            } else {
+              await prisma.user.update({
+                where: { id: referral.inviterId },
+                data: { bonusDaysBalance: { increment: inviterBonusDays } }
+              });
+            }
+
+            await prisma.referral.update({
+              where: { id: referral.id },
+              data: {
+                qualifiedAt: new Date(),
+                inviterBonusDays,
+                inviteeBonusDays: 7
+              }
+            });
+          }
+
           await prisma.payment.update({
             where: { id: payment.id },
             data: { subscriptionId: subscription.id }
