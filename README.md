@@ -48,6 +48,45 @@ Never commit `.env`, bot tokens, Marzban credentials, payment secrets, or produc
 
 Device-count enforcement needs a separate device-registration/binding layer; it must not be presented as enforced merely because a plan contains a device limit. Marzban's user API handles user provisioning, expiry, traffic limits, and subscription links; exact daily-reset and inbound configuration must be verified against the installed Marzban version before production use.
 
-## Current limitations
+## Implemented API foundation
 
-This initial repository foundation is not production-ready and must not accept real payments until webhook verification, idempotency, Marzban provisioning, refund/support flows, migrations, and end-to-end tests are completed.
+- Telegram Web App `initData` signature and age validation.
+- JWT session after Telegram authentication.
+- Plan catalog and RUB price calculations.
+- Telegram Stars invoice-link creation (`XTR`) and webhook verification.
+- Marzban account provisioning, daily traffic reset, and subscription URL storage.
+- One-time 3-day trial.
+- Referral code application and referral reward accounting.
+- Family invite creation and family membership provisioning.
+- Promo-code validation and checkout discount calculation.
+- Basic `/start` and `/paysupport` bot commands.
+- Admin endpoints for promo creation and retrying a paid order whose VPN provisioning failed.
+
+## API routes
+
+- `POST /api/auth/telegram`
+- `GET /api/me`
+- `GET /api/plans`
+- `POST /api/trial/activate`
+- `POST /api/payments/stars/invoice`
+- `POST /api/telegram/webhook`
+- `GET /api/referrals/me`, `POST /api/referrals/apply`
+- `GET /api/family`, `POST /api/family/invite`, `POST /api/family/join`
+- `POST /api/promo/validate`
+- Admin: `POST /api/admin/promos`, `GET /api/admin/payments`, `POST /api/admin/payments/:paymentId/retry-provision`
+
+## Telegram setup
+
+Configure the bot webhook to `https://YOUR_API_HOST/api/telegram/webhook` and set the same random secret in Telegram's `secret_token` field and `TELEGRAM_WEBHOOK_SECRET`. Configure the Mini App URL in BotFather and set `MINI_APP_URL`. Set `TELEGRAM_BOT_USERNAME`, `SUPPORT_USERNAME`, and the numeric owner/admin Telegram IDs in `ADMIN_TELEGRAM_IDS`.
+
+## Current limitations and production checklist
+
+This is an actively developed foundation, not a production-ready billing service. Before real users or payments:
+- Run Prisma validation and migrations against a clean PostgreSQL database.
+- Add integration tests for webhook replay, concurrent family joins, promo redemption limits, and payment recovery.
+- Add reliable background jobs/outbox processing so successful payments cannot remain paid-but-unprovisioned without an alert/retry.
+- Add Telegram Stars refund handling and operational support workflows.
+- Implement device registration/enforcement. The current `devicesPerSeat` value is stored for the plan, but Marzban user provisioning alone does not enforce a device-count limit.
+- Configure and test the exact Marzban inbound/proxy JSON for the installed server version.
+- Build the Mini App frontend strictly with the verified SDKHub component catalogue.
+- Have an adult/legal operator review the service's terms, privacy policy, payment accounts, and applicable requirements before launch.
