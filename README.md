@@ -97,6 +97,6 @@ This is an actively developed foundation, not a production-ready billing service
 - Implement device registration/enforcement. The current `devicesPerSeat` value is stored for the plan, but Marzban user provisioning alone does not enforce a device-count limit.
 - Configure and test the exact Marzban inbound/proxy JSON for the installed server version.
 - Configure the Mini App's HTTPS URL in BotFather and set the matching `VITE_API_URL`, `VITE_TELEGRAM_BOT_USERNAME`, support, offer, and privacy URLs in the Mini App environment.
-- Add email verification/binding and a complete FAQ/how-to-connect knowledge base.
+- Add email verification/binding and expand the basic in-app FAQ/connection guide into a full knowledge base.
 - Add browser/device registration and enforce each plan's device cap; the current UI displays the included device allowance but does not enforce it.
 - Have an adult/legal operator review the service's terms, privacy policy, payment accounts, and applicable requirements before launch.
