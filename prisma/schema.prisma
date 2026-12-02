@@ -52,8 +52,11 @@ model User {
   payments           Payment[]
   promoRedemptions   PromoRedemption[]
   trialActivatedAt   DateTime?
+  bonusDaysBalance   Int                @default(0)
   familyMemberships  FamilyMember[]
   familyInvites       FamilyInvite[]     @relation("FamilyInviteCreator")
+  referralsSent       Referral[]         @relation("ReferralInviter")
+  referralReceived    Referral?          @relation("ReferralInvitee")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 }
@@ -88,6 +91,8 @@ model Payment {
   subscriptionId        String?
   subscription          Subscription?   @relation(fields: [subscriptionId], references: [id])
   provider              PaymentProvider
+  promoCodeId           String?
+  promoCode             PromoCode?       @relation(fields: [promoCodeId], references: [id])
   status                PaymentStatus   @default(PENDING)
   plan                  PlanCode
   months                Int
@@ -114,6 +119,7 @@ model PromoCode {
   startsAt          DateTime?
   expiresAt         DateTime?
   redemptions       PromoRedemption[]
+  payments          Payment[]
   createdAt         DateTime           @default(now())
 }
 
@@ -148,8 +154,25 @@ model FamilyMember {
   userId         String
   user           User               @relation(fields: [userId], references: [id])
   status         FamilyMemberStatus @default(ACTIVE)
+  marzbanUsername String?            @unique
+  subscriptionUrl String?
   joinedAt       DateTime           @default(now())
 
   @@unique([subscriptionId, userId])
   @@index([subscriptionId, status])
+}
+
+
+model Referral {
+  id                 String   @id @default(cuid())
+  inviterId          String
+  inviter            User     @relation("ReferralInviter", fields: [inviterId], references: [id])
+  inviteeId          String   @unique
+  invitee            User     @relation("ReferralInvitee", fields: [inviteeId], references: [id])
+  qualifiedAt        DateTime?
+  inviterBonusDays   Int      @default(0)
+  inviteeBonusDays   Int      @default(7)
+  createdAt          DateTime @default(now())
+
+  @@index([inviterId, qualifiedAt])
 }
