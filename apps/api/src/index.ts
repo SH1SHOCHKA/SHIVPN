@@ -71,6 +71,22 @@ function getUserId(request: FastifyRequest): string {
   return (request.user as { userId: string }).userId;
 }
 
+async function adminAuth(request: FastifyRequest, reply: FastifyReply) {
+  try {
+    await request.jwtVerify();
+  } catch {
+    return reply.code(401).send({ error: "Unauthorized" });
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: getUserId(request) },
+    select: { telegramId: true }
+  });
+  const allowed = env.ADMIN_TELEGRAM_IDS.split(",").map((id) => id.trim()).filter(Boolean);
+  if (!user || !allowed.includes(user.telegramId.toString())) {
+    return reply.code(403).send({ error: "Forbidden" });
+  }
+}
+
 async function provisionSubscription(input: {
   userId: string;
   telegramId: bigint;
@@ -649,6 +665,70 @@ app.post("/api/telegram/webhook", async (request, reply) => {
   }
 
   return { ok: true };
+});
+
+
+app.post("/api/admin/promos", { preHandler: adminAuth }, async (request, reply) => {
+  const parsed = z.object({
+    code: z.string().trim().min(3).max(64).regex(/^[A-Za-z0-9_-]+$/),
+    discountPercent: z.number().int().min(0).max(90).default(0),
+    bonusDays: z.number().int().min(0).max(365).default(0),
+    maxRedemptions: z.number().int().positive().optional(),
+    expiresAt: z.string().datetime().optional()
+  }).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "Invalid promo code settings" });
+
+  try {
+    const promo = await prisma.promoCode.create({
+      data: {
+        code: parsed.data.code.toUpperCase(),
+        discountPercent: parsed.data.discountPercent,
+        bonusDays: parsed.data.bonusDays,
+        maxRedemptions: parsed.data.maxRedemptions,
+        expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null
+      }
+    });
+    return reply.code(201).send({ promo });
+  } catch {
+    return reply.code(409).send({ error: "Промокод с таким кодом уже существует" });
+  }
+});
+
+app.get("/api/admin/payments", { preHandler: adminAuth }, async () => {
+  return prisma.payment.findMany({
+    include: { user: { select: { telegramId: true, username: true } }, subscription: true },
+    orderBy: { createdAt: "desc" },
+    take: 100
+  });
+});
+
+app.post("/api/admin/payments/:paymentId/retry-provision", { preHandler: adminAuth }, async (request, reply) => {
+  const parsed = z.object({ paymentId: z.string().min(1) }).safeParse(request.params);
+  if (!parsed.success) return reply.code(400).send({ error: "Invalid payment id" });
+  const payment = await prisma.payment.findUnique({
+    where: { id: parsed.data.paymentId },
+    include: { user: true }
+  });
+  if (!payment || payment.status !== PaymentStatus.PAID || payment.subscriptionId) {
+    return reply.code(409).send({ error: "Платёж не найден или уже обработан" });
+  }
+
+  try {
+    const subscription = await provisionSubscription({
+      userId: payment.userId,
+      telegramId: payment.user.telegramId,
+      plan: payment.plan as PlanKey,
+      months: payment.months as Months
+    });
+    await prisma.payment.update({
+      where: { id: payment.id },
+      data: { subscriptionId: subscription.id }
+    });
+    return { ok: true, subscription };
+  } catch (error) {
+    request.log.error({ err: error, paymentId: payment.id }, "Manual provisioning retry failed");
+    return reply.code(503).send({ error: "Provisioning failed again" });
+  }
 });
 
 app.setErrorHandler((error, request, reply) => {
