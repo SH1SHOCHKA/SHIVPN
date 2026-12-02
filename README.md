@@ -4,12 +4,12 @@ Telegram Mini App and subscription backend for SHIVPN.
 
 ## Project status
 
-This repository is being built in stages. The backend foundation and database model are the first stage. The Mini App UI is intentionally not implemented with a substitute component library: it will be built after the supplied SDKHub Telegram Mini App component reference can be inspected. The SDKHub page was not reachable from the current development environment, so no SDKHub component names or installation commands are being guessed.
+The repository now contains the API foundation and a working Telegram Mini App frontend. The frontend is built with the actual SDKHub component sources supplied in `test/*.zip`; the archives are extracted into `apps/miniapp/src/sdkhub` by `scripts/extract-sdkhub-components.sh`. CI runs the TypeScript checks and the Mini App production build.
 
 ## Planned architecture
 
 - `apps/api` — TypeScript API, Telegram Web App authentication, Telegram Stars invoices/webhooks, subscriptions, trials, referrals, promo codes, family seats, and Marzban adapter.
-- `apps/miniapp` — Telegram Mini App frontend, using only the components and setup instructions from SDKHub.
+- `apps/miniapp` — React/Vite Telegram Mini App frontend, composed from the supplied SDKHub components.
 - PostgreSQL + Prisma — persistent users, payments, subscriptions, referrals, promo redemptions, and family membership.
 - Marzban — provisions VPN accounts and returns subscription URLs.
 
@@ -37,7 +37,9 @@ For local development without Docker:
 1. Install dependencies: `npm install`
 2. Generate Prisma Client: `npm run db:generate`
 3. Apply the development schema: `npm run db:push`
-4. Start API in watch mode: `npm run dev`.
+4. Start API in watch mode: `npm run dev`
+5. Copy `apps/miniapp/.env.example` to `apps/miniapp/.env`, set the API URL and Telegram bot username, then run `npm run dev:miniapp`.
+6. Create a production frontend build with `npm run build:miniapp`.
 
 The Compose setup runs `prisma db push` at API startup for initial development. For production, replace this with reviewed Prisma migrations before applying schema changes.
 
@@ -94,5 +96,7 @@ This is an actively developed foundation, not a production-ready billing service
 - Add Telegram Stars refund handling and operational support workflows.
 - Implement device registration/enforcement. The current `devicesPerSeat` value is stored for the plan, but Marzban user provisioning alone does not enforce a device-count limit.
 - Configure and test the exact Marzban inbound/proxy JSON for the installed server version.
-- Build the Mini App frontend strictly with the verified SDKHub component catalogue.
+- Configure the Mini App's HTTPS URL in BotFather and set the matching `VITE_API_URL`, `VITE_TELEGRAM_BOT_USERNAME`, support, offer, and privacy URLs in the Mini App environment.
+- Add email verification/binding and a complete FAQ/how-to-connect knowledge base.
+- Add browser/device registration and enforce each plan's device cap; the current UI displays the included device allowance but does not enforce it.
 - Have an adult/legal operator review the service's terms, privacy policy, payment accounts, and applicable requirements before launch.
