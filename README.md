@@ -74,10 +74,10 @@ Device-count enforcement needs a separate device-registration/binding layer; it 
 - `GET /api/me`
 - `GET /api/plans`
 - `POST /api/trial/activate`
-- `POST /api/payments/stars/invoice`
+- `POST /api/payments/stars/invoice`, `GET /api/payments/:paymentId`
 - `POST /api/telegram/webhook`
 - `GET /api/referrals/me`, `POST /api/referrals/apply`
-- `GET /api/family`, `POST /api/family/invite`, `POST /api/family/join`
+- `GET /api/family`, `POST /api/family/invite`, `POST /api/family/join`, `DELETE /api/family/members/:memberId`
 - `POST /api/promo/validate`
 - Admin: `POST /api/admin/promos`, `GET /api/admin/payments`, `POST /api/admin/payments/:paymentId/retry-provision`
 
