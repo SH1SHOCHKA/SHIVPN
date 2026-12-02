@@ -306,7 +306,7 @@ app.get("/api/family", { preHandler: auth }, async (request) => {
   });
   const joined = await prisma.familyMember.findFirst({
     where: { userId, status: FamilyMemberStatus.ACTIVE },
-    include: { subscription: { include: { owner: { select: { username: true, firstName: true } } } }
+    include: { subscription: { include: { owner: { select: { username: true, firstName: true } } } } }
   });
   return { owned, joined };
 });
