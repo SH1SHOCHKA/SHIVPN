@@ -204,7 +204,7 @@ app.get("/api/me", { preHandler: auth }, async (request) => {
     }
   });
   const subscription = await prisma.subscription.findFirst({
-    where: { ownerId: userId, status: SubscriptionStatus.ACTIVE },
+    where: { ownerId: userId, status: SubscriptionStatus.ACTIVE, expiresAt: { gt: new Date() } },
     orderBy: { expiresAt: "desc" }
   });
   const familyMembership = await prisma.familyMember.findFirst({
@@ -365,6 +365,15 @@ app.post("/api/trial/activate", { preHandler: auth }, async (request, reply) => 
   if (user.trialActivatedAt) {
     return reply.code(409).send({ error: "Пробный период уже использован" });
   }
+  const hasExistingAccess = await prisma.subscription.findFirst({
+    where: { ownerId: userId, status: SubscriptionStatus.ACTIVE, expiresAt: { gt: new Date() } }
+  });
+  const hasPaidOrder = await prisma.payment.findFirst({
+    where: { userId, status: PaymentStatus.PAID }
+  });
+  if (hasExistingAccess || hasPaidOrder) {
+    return reply.code(409).send({ error: "Пробный период доступен только до первой покупки" });
+  }
 
   const claim = await prisma.user.updateMany({
     where: { id: userId, trialActivatedAt: null },
@@ -401,6 +410,23 @@ app.post("/api/trial/activate", { preHandler: auth }, async (request, reply) => 
     request.log.error({ err: error }, "Trial provisioning failed");
     return reply.code(503).send({ error: "Не удалось активировать пробный период. Попробуйте позже." });
   }
+});
+
+
+app.get("/api/payments/:paymentId", { preHandler: auth }, async (request, reply) => {
+  const parsed = z.object({ paymentId: z.string().min(1) }).safeParse(request.params);
+  if (!parsed.success) return reply.code(400).send({ error: "Invalid payment id" });
+  const payment = await prisma.payment.findFirst({
+    where: { id: parsed.data.paymentId, userId: getUserId(request) },
+    include: { subscription: { select: { expiresAt: true, subscriptionUrl: true, plan: true } } }
+  });
+  if (!payment) return reply.code(404).send({ error: "Платёж не найден" });
+  return {
+    id: payment.id,
+    status: payment.status,
+    amountStars: payment.amountStars,
+    subscription: payment.subscription
+  };
 });
 
 app.post("/api/payments/stars/invoice", { preHandler: auth }, async (request, reply) => {
