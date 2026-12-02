@@ -48,6 +48,13 @@ const translations = {
     inviteFamily: "Создать приглашение", joinFamily: "Вступить по коду", enterFamilyCode: "Код семейного приглашения", scan: "Сканировать QR",
     referralCode: "Реферальный код", enterReferral: "Введите код друга", scanTitle: "Сканирование QR-кода", stopScan: "Закрыть сканер",
     noActive: "Нет активного доступа", noActiveText: "Выберите тариф или активируйте пробный период.", plan: "Тариф",
+    faqPaymentQuestion: "Как оплатить подписку?", faqPaymentAnswer: "Цифровая подписка внутри Telegram оплачивается в Stars. Итоговая сумма показана в счёте Telegram.",
+    faqLinkQuestion: "Где найти ссылку подключения?", faqLinkAnswer: "Откройте вкладку «Подписка». После активации там появятся ссылка и QR-код.",
+    faqFamilyQuestion: "Как добавить участника семьи?", faqFamilyAnswer: "Владелец DUO или FAMILY создаёт приглашение. Участник вводит код или сканирует QR-код.",
+    faqTrialQuestion: "Как работает пробный период?", faqTrialAnswer: "Пробный период длится 3 дня и доступен один раз для Telegram-аккаунта.",
+    connectStep1: "Откройте вкладку «Подписка» после активации доступа.",
+    connectStep2: "Скопируйте ссылку подключения или отсканируйте QR-код.",
+    connectStep3: "В совместимом VPN-клиенте выберите импорт конфигурации по ссылке или QR-коду.",
     devices: "устройства на участника", traffic: "50 ГБ в день", seats: "мест", paymentError: "Не удалось создать счёт",
     connect: "Как подключить VPN", signOut: "Обновить данные", status: "Статус", familyOwner: "Ваша семейная подписка",
     familyMember: "Вы участник семейной подписки", bonus: "Бонусные дни", scanHint: "Наведите камеру на QR-код приглашения",
@@ -71,6 +78,13 @@ const translations = {
     inviteFamily: "Create invite", joinFamily: "Join with a code", enterFamilyCode: "Family invite code", scan: "Scan QR",
     referralCode: "Referral code", enterReferral: "Enter a friend's code", scanTitle: "Scan QR code", stopScan: "Close scanner",
     noActive: "No active access", noActiveText: "Choose a plan or activate your trial.", plan: "Plan",
+    faqPaymentQuestion: "How do I pay?", faqPaymentAnswer: "Digital subscriptions inside Telegram are paid with Stars. The final amount is shown in the Telegram invoice.",
+    faqLinkQuestion: "Where is my connection link?", faqLinkAnswer: "Open the Subscription tab. Your link and QR code appear after access is activated.",
+    faqFamilyQuestion: "How do I add a family member?", faqFamilyAnswer: "The DUO or FAMILY owner creates an invite. The member enters its code or scans the QR code.",
+    faqTrialQuestion: "How does the trial work?", faqTrialAnswer: "The 3-day trial is available once per Telegram account.",
+    connectStep1: "Open the Subscription tab after your access is activated.",
+    connectStep2: "Copy the connection link or scan its QR code.",
+    connectStep3: "In a compatible VPN client, choose import from link or QR code.",
     devices: "devices per member", traffic: "50 GB per day", seats: "seats", paymentError: "Could not create invoice",
     connect: "How to connect VPN", signOut: "Refresh data", status: "Status", familyOwner: "Your family subscription",
     familyMember: "You are a family member", bonus: "Bonus days", scanHint: "Point the camera at an invite QR code",
@@ -553,6 +567,11 @@ export default function App() {
               </section>}
 
               <section className="surface-card">
+                <div className="section-heading compact"><div><span className="eyebrow">QUICK START</span><h2>{t("connect")}</h2></div></div>
+                <ol className="connect-steps"><li>{t("connectStep1")}</li><li>{t("connectStep2")}</li><li>{t("connectStep3")}</li></ol>
+              </section>
+
+              <section className="surface-card">
                 <div className="section-heading compact"><div><span className="eyebrow">FAMILY / SHARING</span><h2>{t("family")}</h2></div></div>
                 {isFamilyOwner ? <><p className="muted-copy">{t("familyOwner")}</p>{family?.owned?.members?.map((member) => <div className="member-row" key={member.id}><span className="avatar">{(member.user?.firstName || "U").slice(0,1)}</span><span>{member.user?.firstName || member.user?.username || "Участник"}</span><span className="member-status">Активен</span></div>)}{familyInviteCode && <><div className="link-field"><span>{familyInviteCode}</span><button className="icon-button" onClick={() => copy(familyInviteCode)}><Copy size={17}/></button></div><div className="qr-box"><QRCodeSVG value={familyInviteUrl || "SHIVPN:family_" + familyInviteCode} size={156} bgColor="transparent" fgColor={scheme === "dark" ? "#ffffff" : "#171717"} includeMargin/><small>FAMILY INVITE</small></div><RegularButton variant="outlined" label={t("copy")} isFill onClick={() => copy(familyInviteUrl || familyInviteCode)}/></>}<RegularButton variant="outlined" label={t("inviteFamily")} isFill onClick={createFamilyInvite}/></> : isFamilyMember ? <p className="muted-copy">{t("familyMember")}</p> : <><p className="muted-copy">{t("familyText")}</p><RegularButton variant="outlined" label={t("inviteFamily")} isFill onClick={createFamilyInvite}/></>}
                 <div className="family-join"><TextField label={t("enterFamilyCode")} value={familyCode} onChange={setFamilyCode}/><div className="button-row"><RegularButton variant="filled" label={t("joinFamily")} disabled={!familyCode.trim() || busy} onClick={joinFamily}/><RegularButton variant="outlined" label={t("scan")} onClick={() => startScan("family")}/></div></div>
@@ -574,6 +593,17 @@ export default function App() {
                 </SectionList.Item>
                 <SectionList.Item header={t("language")}>
                   <div className="settings-control"><SegmentedControl segments={["Русский", "English"]} defaultIndex={language === "ru" ? 0 : 1} onChange={(index) => setLanguage(index === 0 ? "ru" : "en")}/></div>
+                </SectionList.Item>
+                <SectionList.Item header={t("faq")}>
+                  <div className="faq-list">
+                    <div className="faq-item"><strong>{t("faqPaymentQuestion")}</strong><p>{t("faqPaymentAnswer")}</p></div>
+                    <div className="faq-item"><strong>{t("faqLinkQuestion")}</strong><p>{t("faqLinkAnswer")}</p></div>
+                    <div className="faq-item"><strong>{t("faqFamilyQuestion")}</strong><p>{t("faqFamilyAnswer")}</p></div>
+                    <div className="faq-item"><strong>{t("faqTrialQuestion")}</strong><p>{t("faqTrialAnswer")}</p></div>
+                  </div>
+                </SectionList.Item>
+                <SectionList.Item header={t("connect")}>
+                  <div className="settings-control"><RegularButton variant="outlined" label={t("connect")} isFill onClick={() => setTab(3)} /></div>
                 </SectionList.Item>
                 <SectionList.Item header="SHIVPN">
                   {SUPPORT_URL && <Cell as="a" href={SUPPORT_URL} target="_blank" rel="noreferrer" end={<ChevronRight size={16}/>}><Text apple={{variant:"body"}} material={{variant:"subheadline1"}}>{t("help")}</Text></Cell>}
