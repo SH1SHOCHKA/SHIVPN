@@ -106,6 +106,10 @@ function date(value, locale = "ru-RU") {
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).format(new Date(value));
 }
 
+function Avatar({ user, large = false }) {
+  const initial = (user?.firstName || user?.username || "S").slice(0, 1).toUpperCase();
+  return <span className={large ? "avatar avatar--large" : "avatar"}>{user?.photoUrl ? <img src={user.photoUrl} alt="" /> : initial}</span>;
+}
 function IconTile({ children, tone = "orange" }) {
   return <span className={`icon-tile icon-tile--${tone}`}>{children}</span>;
 }
@@ -199,6 +203,7 @@ export default function App() {
       request("/api/plans")
     ]);
     setDashboard(me);
+    setUser(me.user);
     setReferral(referrals);
     setFamily(familyData);
     if (catalog.plans?.length) setPlans(catalog.plans);
@@ -229,6 +234,15 @@ export default function App() {
             await loadDashboard(auth.token);
           } catch (error) {
             if (!String(error.message).includes("уже применён")) setNotice({ tone: "info", text: error.message });
+          }
+        } else if (startParam.startsWith("family_")) {
+          try {
+            await request("/api/family/join", { token: auth.token, method: "POST", body: { code: startParam.slice(7) } });
+            await loadDashboard(auth.token);
+            setNotice({ tone: "success", text: "Вы присоединились к семейной подписке" });
+            setTab(3);
+          } catch (error) {
+            setNotice({ tone: "error", text: error.message });
           }
         }
       } catch (error) {
@@ -355,7 +369,14 @@ export default function App() {
 
   const shareUrl = referral?.shareUrl || (BOT_USERNAME && referral?.referralCode ? `https://t.me/${BOT_USERNAME}?startapp=ref_${referral.referralCode}` : "");
   const familyInviteCode = family?.inviteCode || family?.owned?.familyInvite?.code || "";
+  const familyInviteUrl = familyInviteCode && BOT_USERNAME ? "https://t.me/" + BOT_USERNAME + "?startapp=family_" + familyInviteCode : "";
   const qrValue = shareUrl || (referral?.referralCode ? `SHIVPN:ref_${referral.referralCode}` : "");
+
+  const shareReferral = () => {
+    const link = "https://t.me/share/url?url=" + encodeURIComponent(shareUrl) + "&text=" + encodeURIComponent("Подключайся к SHIVPN");
+    if (tg?.openTelegramLink) tg.openTelegramLink(link);
+    else window.open(link, "_blank", "noopener,noreferrer");
+  };
 
   const startScan = (action) => { setScanAction(action); setScannerOpen(true); };
   const handleScanResult = (value) => {
@@ -411,7 +432,7 @@ export default function App() {
       <div className="app-shell">
         <header className="topbar">
           <div className="brand-lockup"><div className="brand-mark">S</div><div><strong>SHIVPN</strong><small>PRIVATE CONNECTION</small></div></div>
-          <button className="profile-chip" onClick={refresh} aria-label={t("signOut")}><span className="avatar">{(user?.firstName || "S").slice(0,1).toUpperCase()}</span><span>{user?.firstName || user?.username || "SHIVPN"}</span><ChevronRight size={14}/></button>
+          <button className="profile-chip" onClick={refresh} aria-label={t("signOut")}><Avatar user={user} /><span>{user?.firstName || user?.username || "SHIVPN"}</span><ChevronRight size={14}/></button>
         </header>
 
         {notice && <div className={`toast toast--${notice.tone}`} role="status"><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="Close"><X size={15}/></button></div>}
@@ -476,7 +497,8 @@ export default function App() {
                 <div className="price-breakdown">
                   <div><span>{t("perMonth")}</span><strong>{money(monthlyPrice)}</strong></div>
                   {discount > 0 && <div><span>Скидка за период</span><strong className="discount">−{discount}%</strong></div>}
-                  {promo && <div><span>Промокод {promo.code}</span><strong className="discount">−{promo.discountPercent}%</strong></div>}
+                  {promo?.discountPercent > 0 && <div><span>Промокод {promo.code}</span><strong className="discount">−{promo.discountPercent}%</strong></div>}
+                  {promo?.bonusDays > 0 && <div><span>Бонус за промокод</span><strong className="discount">+{promo.bonusDays} дн.</strong></div>}
                   <div className="price-total"><span>{t("total")} · {period} {period === 1 ? "месяц" : "месяцев"}</span><strong>{money(payableTotal)}</strong></div>
                 </div>
                 {promoBlock}
@@ -496,7 +518,7 @@ export default function App() {
               </section>
               <section className="surface-card referral-card">
                 <div className="section-heading compact"><div><span className="eyebrow">YOUR INVITE LINK</span><h2>Твоя ссылка</h2></div></div>
-                {shareUrl ? <><div className="link-field"><span>{shareUrl}</span><button className="icon-button" onClick={() => copy(shareUrl)}><Copy size={17}/></button></div><div className="qr-box"><QRCodeSVG value={shareUrl} size={156} bgColor="transparent" fgColor={scheme === "dark" ? "#ffffff" : "#171717"} includeMargin/><small>SHIVPN REFERRAL</small></div><div className="button-row"><RegularButton variant="filled" label={t("share")} onClick={() => tg?.openTelegramLink?.(`https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent("Подключайся к SHIVPN")}`)} /><RegularButton variant="outlined" label={t("copy")} onClick={() => copy(shareUrl)} /></div></> : <Notice>{t("noLink")}</Notice>}
+                {shareUrl ? <><div className="link-field"><span>{shareUrl}</span><button className="icon-button" onClick={() => copy(shareUrl)}><Copy size={17}/></button></div><div className="qr-box"><QRCodeSVG value={shareUrl} size={156} bgColor="transparent" fgColor={scheme === "dark" ? "#ffffff" : "#171717"} includeMargin/><small>SHIVPN REFERRAL</small></div><div className="button-row"><RegularButton variant="filled" label={t("share")} onClick={shareReferral} /><RegularButton variant="outlined" label={t("copy")} onClick={() => copy(shareUrl)} /></div></> : <Notice>{t("noLink")}</Notice>}
               </section>
               <section className="surface-card">
                 <div className="section-heading compact"><div><span className="eyebrow">INVITE CODE</span><h2>{t("referralCode")}</h2></div></div>
@@ -532,7 +554,7 @@ export default function App() {
 
               <section className="surface-card">
                 <div className="section-heading compact"><div><span className="eyebrow">FAMILY / SHARING</span><h2>{t("family")}</h2></div></div>
-                {isFamilyOwner ? <><p className="muted-copy">{t("familyOwner")}</p>{family?.owned?.members?.map((member) => <div className="member-row" key={member.id}><span className="avatar">{(member.user?.firstName || "U").slice(0,1)}</span><span>{member.user?.firstName || member.user?.username || "Участник"}</span><span className="member-status">Активен</span></div>)}{familyInviteCode && <div className="link-field"><span>{familyInviteCode}</span><button className="icon-button" onClick={() => copy(familyInviteCode)}><Copy size={17}/></button></div>}<RegularButton variant="outlined" label={t("inviteFamily")} isFill onClick={createFamilyInvite}/></> : isFamilyMember ? <p className="muted-copy">{t("familyMember")}</p> : <><p className="muted-copy">{t("familyText")}</p><RegularButton variant="outlined" label={t("inviteFamily")} isFill onClick={createFamilyInvite}/></>}
+                {isFamilyOwner ? <><p className="muted-copy">{t("familyOwner")}</p>{family?.owned?.members?.map((member) => <div className="member-row" key={member.id}><span className="avatar">{(member.user?.firstName || "U").slice(0,1)}</span><span>{member.user?.firstName || member.user?.username || "Участник"}</span><span className="member-status">Активен</span></div>)}{familyInviteCode && <><div className="link-field"><span>{familyInviteCode}</span><button className="icon-button" onClick={() => copy(familyInviteCode)}><Copy size={17}/></button></div><div className="qr-box"><QRCodeSVG value={familyInviteUrl || "SHIVPN:family_" + familyInviteCode} size={156} bgColor="transparent" fgColor={scheme === "dark" ? "#ffffff" : "#171717"} includeMargin/><small>FAMILY INVITE</small></div><RegularButton variant="outlined" label={t("copy")} isFill onClick={() => copy(familyInviteUrl || familyInviteCode)}/></>}<RegularButton variant="outlined" label={t("inviteFamily")} isFill onClick={createFamilyInvite}/></> : isFamilyMember ? <p className="muted-copy">{t("familyMember")}</p> : <><p className="muted-copy">{t("familyText")}</p><RegularButton variant="outlined" label={t("inviteFamily")} isFill onClick={createFamilyInvite}/></>}
                 <div className="family-join"><TextField label={t("enterFamilyCode")} value={familyCode} onChange={setFamilyCode}/><div className="button-row"><RegularButton variant="filled" label={t("joinFamily")} disabled={!familyCode.trim() || busy} onClick={joinFamily}/><RegularButton variant="outlined" label={t("scan")} onClick={() => startScan("family")}/></div></div>
               </section>
             </div>
@@ -542,7 +564,7 @@ export default function App() {
             <div className="page-stack">
               <div className="page-title"><span className="eyebrow">SHIVPN / PREFERENCES</span><h1>{t("settingsTitle")}</h1></div>
               <section className="surface-card profile-card">
-                <div className="avatar avatar--large">{(user?.firstName || "S").slice(0,1).toUpperCase()}</div>
+                <Avatar user={user} large />
                 <div><strong>{user?.firstName || user?.username || "SHIVPN user"}</strong><span>{user?.username ? `@${user.username}` : "Telegram account"}</span></div>
                 <BadgeCheck size={20}/>
               </section>
