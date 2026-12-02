@@ -10,6 +10,7 @@ const schema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().min(1),
   TELEGRAM_BOT_USERNAME: z.string().optional(),
   SUPPORT_USERNAME: z.string().optional(),
+  ADMIN_TELEGRAM_IDS: z.string().default(""),
   TELEGRAM_WEBHOOK_SECRET: z.string().min(1),
   MINI_APP_URL: z.string().url().optional(),
   MARZBAN_BASE_URL: z.string().url().optional(),
