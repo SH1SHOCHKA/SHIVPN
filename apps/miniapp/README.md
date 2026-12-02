@@ -54,7 +54,7 @@ The camera is requested only after the user taps the QR scan control.
 ## Current integration gaps
 
 - Set real support, offer, and privacy URLs before launch.
-- Email binding/verification and a full FAQ are not implemented yet.
+- Email binding/verification is not implemented yet; the app currently includes a basic FAQ and connection guide.
 - Device-count enforcement is not implemented by the UI; the backend needs a device registration/binding layer.
 - Real payment and Marzban provisioning must be tested end-to-end in a controlled environment before any public launch.
 - Have an adult/legal operator review the service, terms, privacy, and payment-account requirements before accepting real payments.
