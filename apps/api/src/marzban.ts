@@ -86,3 +86,23 @@ export async function createMarzbanUser(input: {
 
   return { username: user.username, subscriptionUrl: user.subscription_url };
 }
+
+
+export async function updateMarzbanUserExpiry(username: string, expiresAt: Date): Promise<void> {
+  if (!env.MARZBAN_BASE_URL) throw new Error("Marzban is not configured");
+  const token = await getAccessToken();
+  const response = await fetch(
+    `${env.MARZBAN_BASE_URL}/api/user/${encodeURIComponent(username)}`,
+    {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ expire: Math.floor(expiresAt.getTime() / 1000) })
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Marzban expiry update failed (${response.status}): ${await response.text()}`);
+  }
+}
