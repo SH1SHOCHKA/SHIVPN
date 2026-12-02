@@ -2,7 +2,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import jwt from "@fastify/jwt";
-import { PrismaClient, PlanCode, PaymentProvider, PaymentStatus, SubscriptionStatus } from "@prisma/client";
+import { PrismaClient, PlanCode, PaymentProvider, PaymentStatus, SubscriptionStatus, FamilyMemberStatus } from "@prisma/client";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { env } from "./config.js";
@@ -185,7 +185,155 @@ app.get("/api/me", { preHandler: auth }, async (request) => {
     where: { ownerId: userId, status: SubscriptionStatus.ACTIVE },
     orderBy: { expiresAt: "desc" }
   });
-  return { user, subscription };
+  const familyMembership = await prisma.familyMember.findFirst({
+    where: { userId, status: FamilyMemberStatus.ACTIVE },
+    include: { subscription: true }
+  });
+  return { user, subscription, familyMembership };
+});
+
+
+app.get("/api/referrals/me", { preHandler: auth }, async (request) => {
+  const userId = getUserId(request);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const referrals = await prisma.referral.findMany({
+    where: { inviterId: userId },
+    include: { invitee: { select: { username: true, firstName: true, createdAt: true } } },
+    orderBy: { createdAt: "desc" }
+  });
+  const shareUrl = env.TELEGRAM_BOT_USERNAME
+    ? `https://t.me/${env.TELEGRAM_BOT_USERNAME}?startapp=ref_${user.referralCode}`
+    : null;
+  return { referralCode: user.referralCode, shareUrl, referrals };
+});
+
+app.post("/api/referrals/apply", { preHandler: auth }, async (request, reply) => {
+  const parsed = z.object({ code: z.string().trim().min(4).max(64) }).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "Некорректный реферальный код" });
+
+  const userId = getUserId(request);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  if (user.referredById || await prisma.referral.findUnique({ where: { inviteeId: userId } })) {
+    return reply.code(409).send({ error: "Реферальный код уже применён" });
+  }
+  const hasPaid = await prisma.payment.findFirst({
+    where: { userId, status: PaymentStatus.PAID }
+  });
+  if (hasPaid) return reply.code(409).send({ error: "Код можно применить только до первой покупки" });
+
+  const inviter = await prisma.user.findUnique({ where: { referralCode: parsed.data.code.toUpperCase() } });
+  if (!inviter || inviter.id === userId) {
+    return reply.code(400).send({ error: "Реферальный код не найден" });
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: userId }, data: { referredById: inviter.id } }),
+    prisma.referral.create({ data: { inviterId: inviter.id, inviteeId: userId } })
+  ]);
+  return { ok: true };
+});
+
+app.get("/api/family", { preHandler: auth }, async (request) => {
+  const userId = getUserId(request);
+  const owned = await prisma.subscription.findFirst({
+    where: { ownerId: userId, status: SubscriptionStatus.ACTIVE, expiresAt: { gt: new Date() } },
+    include: { members: { where: { status: FamilyMemberStatus.ACTIVE }, include: { user: { select: { username: true, firstName: true } } } }, familyInvite: true },
+    orderBy: { expiresAt: "desc" }
+  });
+  const joined = await prisma.familyMember.findFirst({
+    where: { userId, status: FamilyMemberStatus.ACTIVE },
+    include: { subscription: { include: { owner: { select: { username: true, firstName: true } } } }
+  });
+  return { owned, joined };
+});
+
+app.post("/api/family/invite", { preHandler: auth }, async (request, reply) => {
+  const userId = getUserId(request);
+  const subscription = await prisma.subscription.findFirst({
+    where: { ownerId: userId, status: SubscriptionStatus.ACTIVE, expiresAt: { gt: new Date() } },
+    orderBy: { expiresAt: "desc" }
+  });
+  if (!subscription || subscription.seats < 2) {
+    return reply.code(409).send({ error: "Для семейного приглашения нужен тариф «На двоих» или «Семейный»" });
+  }
+
+  const invite = await prisma.familyInvite.upsert({
+    where: { subscriptionId: subscription.id },
+    create: { subscriptionId: subscription.id, createdById: userId, code: randomCode(), active: true },
+    update: { active: true }
+  });
+  return { code: invite.code };
+});
+
+app.post("/api/family/join", { preHandler: auth }, async (request, reply) => {
+  const parsed = z.object({ code: z.string().trim().min(4).max(64) }).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "Введите код приглашения" });
+
+  const userId = getUserId(request);
+  const invite = await prisma.familyInvite.findUnique({
+    where: { code: parsed.data.code.toUpperCase() },
+    include: { subscription: true }
+  });
+  if (!invite || !invite.active || invite.subscription.status !== SubscriptionStatus.ACTIVE ||
+      !invite.subscription.expiresAt || invite.subscription.expiresAt <= new Date()) {
+    return reply.code(404).send({ error: "Приглашение недействительно или подписка закончилась" });
+  }
+  if (invite.createdById === userId) return reply.code(400).send({ error: "Нельзя вступить в собственную семью" });
+
+  const existing = await prisma.familyMember.findUnique({
+    where: { subscriptionId_userId: { subscriptionId: invite.subscriptionId, userId } }
+  });
+  if (existing?.status === FamilyMemberStatus.ACTIVE) {
+    return reply.code(409).send({ error: "Вы уже состоите в этой семье" });
+  }
+
+  const membersCount = await prisma.familyMember.count({
+    where: { subscriptionId: invite.subscriptionId, status: FamilyMemberStatus.ACTIVE }
+  });
+  if (membersCount >= invite.subscription.seats - 1) {
+    return reply.code(409).send({ error: "В семье больше нет свободных мест" });
+  }
+
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const member = existing
+    ? await prisma.familyMember.update({ where: { id: existing.id }, data: { status: FamilyMemberStatus.ACTIVE } })
+    : await prisma.familyMember.create({ data: { subscriptionId: invite.subscriptionId, userId } });
+
+  try {
+    const username = `sh${user.telegramId.toString()}_${randomBytes(4).toString("hex")}`.slice(0, 32);
+    const provisioned = await createMarzbanUser({
+      username,
+      expiresAt: invite.subscription.expiresAt,
+      dataLimitBytes: invite.subscription.dailyTrafficBytes
+    });
+    const updatedMember = await prisma.familyMember.update({
+      where: { id: member.id },
+      data: { marzbanUsername: provisioned.username, subscriptionUrl: provisioned.subscriptionUrl }
+    });
+    return { member: updatedMember };
+  } catch (error) {
+    await prisma.familyMember.delete({ where: { id: member.id } });
+    request.log.error({ err: error }, "Family member provisioning failed");
+    return reply.code(503).send({ error: "Не удалось выдать доступ. Попробуйте позже." });
+  }
+});
+
+app.post("/api/promo/validate", { preHandler: auth }, async (request, reply) => {
+  const parsed = z.object({ code: z.string().trim().min(1).max(64) }).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "Введите промокод" });
+  const promo = await prisma.promoCode.findUnique({ where: { code: parsed.data.code.toUpperCase() } });
+  const now = new Date();
+  if (!promo || !promo.active || (promo.startsAt && promo.startsAt > now) ||
+      (promo.expiresAt && promo.expiresAt <= now) ||
+      (promo.maxRedemptions !== null && promo.redeemedCount >= promo.maxRedemptions)) {
+    return reply.code(404).send({ error: "Промокод недействителен" });
+  }
+  const userId = getUserId(request);
+  const used = await prisma.promoRedemption.findUnique({
+    where: { promoCodeId_userId: { promoCodeId: promo.id, userId } }
+  });
+  if (used) return reply.code(409).send({ error: "Вы уже использовали этот промокод" });
+  return { code: promo.code, discountPercent: promo.discountPercent, bonusDays: promo.bonusDays };
 });
 
 app.post("/api/trial/activate", { preHandler: auth }, async (request, reply) => {
